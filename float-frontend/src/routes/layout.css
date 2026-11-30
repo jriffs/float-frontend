@@ -100,3 +100,37 @@
 		transition-duration: 0.01ms !important;
 	}
 }
+
+@keyframes fl-rise {
+	0% {
+		transform: translateY(0);
+		opacity: 0;
+	}
+	25% {
+		opacity: 0.8;
+	}
+	100% {
+		transform: translateY(-64px);
+		opacity: 0;
+	}
+}
+@keyframes fl-pulse {
+	0% {
+		box-shadow: 0 0 0 0 rgba(245, 184, 61, 0.55);
+	}
+	100% {
+		box-shadow: 0 0 0 10px rgba(245, 184, 61, 0);
+	}
+}
+.fl-rise {
+	animation: fl-rise 3.4s ease-in infinite;
+}
+.fl-pulse {
+	animation: fl-pulse 1.8s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+	.fl-rise,
+	.fl-pulse {
+		animation: none;
+	}
+}

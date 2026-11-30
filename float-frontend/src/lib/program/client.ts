@@ -521,7 +521,7 @@ export async function withdrawFromPool(params: WithdrawParams): Promise<{
 	}
 }
 
-async function kaminoCtx(params: {
+/* async function kaminoCtx(params: {
 	adapter: WalletAdapter;
 	creator: PublicKey;
 	groupName: string;
@@ -557,7 +557,7 @@ async function kaminoCtx(params: {
 		resolved,
 		group
 	};
-}
+} */
 
 export async function deployToKamino(params: {
 	adapter: WalletAdapter;
@@ -653,6 +653,9 @@ export async function recallFromKamino(params: {
 			.remainingAccounts(resolved.recallRemaining)
 			.instruction();
 
+		for (const k of ix.keys) {
+			console.log(k.pubkey.toBase58(), 'w=', k.isWritable, 's=', k.isSigner);
+		}
 		const sig = await send(adapter, new Transaction().add(ix), 'recallFromKamino');
 		return { signature: sig };
 	} catch (e) {

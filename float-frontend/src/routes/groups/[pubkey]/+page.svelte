@@ -22,19 +22,32 @@
 	import LoadingView from "#lib/group-detail/LoadingView.svelte";
 	import BalancesTab from "#lib/group-detail/BalancesTab.svelte";
 	import NudgeSheet from "#lib/group-detail/NudgeSheet.svelte";
-	import { loadGroupHistory } from '#lib/group-detail/history.ts';
-	import type { HistoryLoadState } from '#lib/group-detail/types.ts';
-	import HistoryTab from '#lib/group-detail/HistoryTab.svelte';
-	import { loadPoolView, type PoolLoadState } from '#lib/group-detail/pool.ts';
-	import PoolTab from '#lib/group-detail/PoolTab.svelte';
+	import { loadGroupHistory } from "#lib/group-detail/history.ts";
+	import type { HistoryLoadState } from "#lib/group-detail/types.ts";
+	import HistoryTab from "#lib/group-detail/HistoryTab.svelte";
+	import {
+		loadPoolView,
+		type PoolLoadState,
+	} from "#lib/group-detail/pool.ts";
+	import PoolTab from "#lib/group-detail/PoolTab.svelte";
 	import {
 		enablePool,
 		depositToPool,
-		withdrawFromPool
-	} from '#lib/program/client.ts';
-	import { mapProgramError } from '#lib/program/errors.ts';
-	import { PublicKey } from '@solana/web3.js';
-	import { deployToKamino, recallFromKamino, harvestYield } from '#lib/program/client.ts';
+		withdrawFromPool,
+	} from "#lib/program/client.ts";
+	import { mapProgramError } from "#lib/program/errors.ts";
+	import { PublicKey } from "@solana/web3.js";
+	import {
+		deployToKamino,
+		recallFromKamino,
+		harvestYield,
+	} from "#lib/program/client.ts";
+	import {
+		saveLastDeploySig,
+		loadLastDeploySig,
+		explorerAddress,
+		explorerTx,
+	} from "#lib/group-detail/pool-proof.ts";
 
 	const wallet = getWalletContext();
 	const pubkey = $derived(page.params.pubkey ?? "");
@@ -46,10 +59,10 @@
 	let nudgeOpen = $state(false);
 	let nudgePeer = $state<DetailMember | null>(null);
 
-	let historyState = $state<HistoryLoadState>({ status: 'loading' });
+	let historyState = $state<HistoryLoadState>({ status: "loading" });
 	let historyLoaded = $state(false);
 
-	let poolState = $state<PoolLoadState>({ status: 'loading' });
+	let poolState = $state<PoolLoadState>({ status: "loading" });
 	let poolBusy = $state(false);
 	let poolError = $state<string | null>(null);
 
@@ -78,34 +91,41 @@
 
 	async function loadHistory() {
 		if (!wallet.address) return;
-		historyState = { status: 'loading' };
+		historyState = { status: "loading" };
 		historyState = await loadGroupHistory(pubkey, wallet.address);
 		historyLoaded = true;
 	}
 
 	// Lazy-load when user opens the tab
 	$effect(() => {
-		if (tab === 'history' && wallet.address) {
+		if (tab === "history" && wallet.address) {
 			void loadHistory();
 		}
 	});
 
 	async function loadPool() {
 		if (!wallet.address) return;
-		poolState = { status: 'loading' };
+		poolState = { status: "loading" };
 		poolError = null;
 		poolState = await loadPoolView(pubkey, wallet.address);
 	}
 
 	$effect(() => {
-		if (tab === 'pool' && wallet.address) {
+		if (tab === "pool" && wallet.address) {
 			void loadPool();
+		}
+	});
+	let lastDeploySig = $state<string | null>(null);
+
+	$effect(() => {
+		if (tab === "pool" && pubkey) {
+			lastDeploySig = loadLastDeploySig(pubkey)?.signature ?? null;
 		}
 	});
 
 	async function onEnablePool() {
 		const ad = wallet.getActiveAdapter();
-		const v = poolState.status === 'ready' ? poolState.view : null;
+		const v = poolState.status === "ready" ? poolState.view : null;
 		if (!ad || !v) return;
 		poolBusy = true;
 		poolError = null;
@@ -122,7 +142,7 @@
 
 	async function onDeposit(major: number) {
 		const ad = wallet.getActiveAdapter();
-		const v = poolState.status === 'ready' ? poolState.view : null;
+		const v = poolState.status === "ready" ? poolState.view : null;
 		if (!ad || !v) return;
 		poolBusy = true;
 		poolError = null;
@@ -131,7 +151,7 @@
 				adapter: ad,
 				creator: new PublicKey(v.creator),
 				groupName: v.groupName,
-				amount: Math.round(major * 1_000_000)
+				amount: Math.round(major * 1_000_000),
 			});
 			await loadPool();
 		} catch (e) {
@@ -143,7 +163,7 @@
 
 	async function onWithdraw() {
 		const ad = wallet.getActiveAdapter();
-		const v = poolState.status === 'ready' ? poolState.view : null;
+		const v = poolState.status === "ready" ? poolState.view : null;
 		if (!ad || !v) return;
 		poolBusy = true;
 		poolError = null;
@@ -151,7 +171,7 @@
 			await withdrawFromPool({
 				adapter: ad,
 				creator: new PublicKey(v.creator),
-				groupName: v.groupName
+				groupName: v.groupName,
 			});
 			await loadPool();
 		} catch (e) {
@@ -163,17 +183,29 @@
 
 	async function onDeploy() {
 		const ad = wallet.getActiveAdapter();
-		const v = poolState.status === 'ready' ? poolState.view : null;
+		const v = poolState.status === "ready" ? poolState.view : null;
 		if (!ad || !v) return;
 		poolBusy = true;
 		poolError = null;
 		try {
-			await deployToKamino({
+			const { signature } = await deployToKamino({
 				adapter: ad,
 				creator: new PublicKey(v.creator),
-				groupName: v.groupName
+				groupName: v.groupName,
 			});
+			saveLastDeploySig(v.groupPubkey, signature);
+			lastDeploySig = signature;
+
 			await loadPool();
+
+			const after = poolState.status === "ready" ? poolState.view : null;
+			if (!after?.isDeployed) {
+				poolError =
+					"Transaction confirmed but pool is not marked deployed yet. Tap Verify status.";
+			} else if (after.poolAtaAmount > 1000) {
+				poolError =
+					"Deployed flag is on, but pool wallet still holds USDC. Tap Verify status.";
+			}
 		} catch (e) {
 			poolError = mapProgramError(e).message;
 		} finally {
@@ -183,7 +215,7 @@
 
 	async function onRecall() {
 		const ad = wallet.getActiveAdapter();
-		const v = poolState.status === 'ready' ? poolState.view : null;
+		const v = poolState.status === "ready" ? poolState.view : null;
 		if (!ad || !v) return;
 		poolBusy = true;
 		poolError = null;
@@ -191,7 +223,7 @@
 			await recallFromKamino({
 				adapter: ad,
 				creator: new PublicKey(v.creator),
-				groupName: v.groupName
+				groupName: v.groupName,
 			});
 			await loadPool();
 		} catch (e) {
@@ -203,15 +235,27 @@
 
 	async function onHarvest() {
 		const ad = wallet.getActiveAdapter();
-		const v = poolState.status === 'ready' ? poolState.view : null;
+		const v = poolState.status === "ready" ? poolState.view : null;
 		if (!ad || !v) return;
+
+		if (v.isDeployed || v.phase === "deployed") {
+			poolError =
+				"Refresh pool value is only available when funds are in the pool (not on Kamino). Recall first.";
+			return;
+		}
+		if (v.phase !== "idle") {
+			poolError =
+				"Refresh pool value is only available when the pool is idle.";
+			return;
+		}
+
 		poolBusy = true;
 		poolError = null;
 		try {
 			await harvestYield({
 				adapter: ad,
 				creator: new PublicKey(v.creator),
-				groupName: v.groupName
+				groupName: v.groupName,
 			});
 			await loadPool();
 		} catch (e) {
@@ -371,14 +415,22 @@
 					onwithdraw={() => toastSoon("Withdraw pool share")}
 				/>
 			</div>
-		{:else if tab === 'pool'}
-			{#if poolState.status === 'loading'}
-				<p class="py-16 text-center text-sm font-bold text-mute">Loading pool…</p>
-			{:else if poolState.status === 'error'}
+		{:else if tab === "pool"}
+			{#if poolState.status === "loading"}
+				<p class="py-16 text-center text-sm font-bold text-mute">
+					Loading pool…
+				</p>
+			{:else if poolState.status === "error"}
 				<div class="mx-5 mt-6 rounded-[28px] bg-surface p-[22px]">
-					<StatusCard icon={CircleAlert} title="Could not load pool" body={poolState.message}>
+					<StatusCard
+						icon={CircleAlert}
+						title="Could not load pool"
+						body={poolState.message}
+					>
 						{#snippet actions()}
-							<Button onclick={() => void loadPool()}>Try again</Button>
+							<Button onclick={() => void loadPool()}
+								>Try again</Button
+							>
 						{/snippet}
 					</StatusCard>
 				</div>
@@ -387,16 +439,20 @@
 					view={poolState.view}
 					busy={poolBusy}
 					error={poolError}
+					lastDeploySignature={lastDeploySig}
+					depositors={poolState.status === 'ready' ? (poolState.view.depositors ?? []) : []}
+					creatorDisplayName={poolState.view.creator}
 					onenable={() => void onEnablePool()}
 					ondeposit={(n) => void onDeposit(n)}
 					onwithdraw={() => void onWithdraw()}
 					ondeploy={() => void onDeploy()}
 					onrecall={() => void onRecall()}
 					onharvest={() => void onHarvest()}
+					onverify={() => void loadPool()}
 				/>
 			{/if}
-		{:else if tab === 'history'}
-			{#if historyState.status === 'error'}
+		{:else if tab === "history"}
+			{#if historyState.status === "error"}
 				<div class="mx-5 mt-6 rounded-[28px] bg-surface p-[22px]">
 					<StatusCard
 						icon={CircleAlert}
@@ -404,15 +460,20 @@
 						body={historyState.message}
 					>
 						{#snippet actions()}
-							<Button onclick={() => void loadHistory()}>Try again</Button>
+							<Button onclick={() => void loadHistory()}
+								>Try again</Button
+							>
 						{/snippet}
 					</StatusCard>
 				</div>
 			{:else}
 				<HistoryTab
-					items={historyState.status === 'ready' ? historyState.items : []}
-					metaDegraded={historyState.status === 'ready' && historyState.metaDegraded}
-					loading={historyState.status === 'loading'}
+					items={historyState.status === "ready"
+						? historyState.items
+						: []}
+					metaDegraded={historyState.status === "ready" &&
+						historyState.metaDegraded}
+					loading={historyState.status === "loading"}
 					onretry={() => void loadHistory()}
 				/>
 			{/if}
