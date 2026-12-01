@@ -287,7 +287,11 @@
 
 	function inviteFriends() {
 		if (!detail) return;
-		const url = `${window.location.origin}/groups/join?g=${encodeURIComponent(detail.pubkey)}`;
+		const q = new URLSearchParams({
+			creator: detail.creator,
+			name: detail.name
+		});
+		const url = `${window.location.origin}/groups/join?${q.toString()}`;
 		void navigator.clipboard?.writeText(url);
 		toastSoon("Invite link copied");
 	}
