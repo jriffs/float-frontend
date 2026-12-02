@@ -33,6 +33,7 @@
 	import DepositSheet from "#lib/group-detail/DepositSheet.svelte";
 	import DeploySheet from "#lib/group-detail/DeploySheet.svelte";
 	import RecallSheet from "#lib/group-detail/RecallSheet.svelte";
+	import GroupMenu from "#lib/group-detail/GroupMenu.svelte";
 	import {
 		enablePool,
 		depositToPool,
@@ -51,6 +52,7 @@
 		explorerAddress,
 		explorerTx,
 	} from "#lib/group-detail/pool-proof.ts";
+	import { savePoolResult } from "#lib/group-detail/pool-result.ts";
 
 	const wallet = getWalletContext();
 	const pubkey = $derived(page.params.pubkey ?? "");
@@ -74,6 +76,9 @@
 	let recallOpen = $state(false);
 	let walletUsdcMinor = $state<number | null>(null);
 
+	let menuOpen = $state(false);
+	let menuAnchor = $state<HTMLElement | null>(null);
+
 	const detail = $derived(
 		LoadState.status === "ready" || LoadState.status === "meta-degraded"
 			? LoadState.detail
@@ -84,6 +89,10 @@
 		if (!wallet.address) {
 			void goto(resolve("/"), { replaceState: true });
 			return;
+		}
+		const q = page.url.searchParams.get("tab");
+		if (q === "pool" || q === "history" || q === "balances") {
+			tab = q;
 		}
 		void reload();
 	});
@@ -166,6 +175,20 @@
 		const ad = wallet.getActiveAdapter();
 		const v = poolState.status === "ready" ? poolState.view : null;
 		if (!ad || !v) return;
+
+		const amountMinor = Math.round(major * 1_000_000);
+		const depositTo = v.myPrincipal + amountMinor;
+		let shareTo = 0;
+		if (v.totalShares === 0 || v.totalValue === 0) {
+			shareTo = amountMinor > 0 ? 100 : 0;
+		} else {
+			const price = v.totalValue / v.totalShares;
+			const newShares = amountMinor / price;
+			shareTo =
+				((v.myShares + newShares) / (v.totalShares + newShares)) * 100;
+		}
+		const poolTotal = v.totalValue + amountMinor;
+
 		poolBusy = true;
 		poolError = null;
 		try {
@@ -173,9 +196,22 @@
 				adapter: ad,
 				creator: new PublicKey(v.creator),
 				groupName: v.groupName,
-				amount: Math.round(major * 1_000_000),
+				amount: amountMinor,
 			});
-			await loadPool();
+			savePoolResult({
+				kind: "deposit",
+				groupPubkey: v.groupPubkey,
+				amountMinor,
+				depositTo,
+				shareTo,
+				poolTotal,
+			});
+			depositOpen = false;
+			await goto(
+				resolve("/groups/[pubkey]/pool/deposit-ok", {
+					pubkey: v.groupPubkey,
+				}),
+			);
 		} catch (e) {
 			poolError = mapProgramError(e).message;
 			throw e;
@@ -208,6 +244,8 @@
 		const ad = wallet.getActiveAdapter();
 		const v = poolState.status === "ready" ? poolState.view : null;
 		if (!ad || !v) return;
+
+		const amountMinor = v.totalValue;
 		poolBusy = true;
 		poolError = null;
 		try {
@@ -218,17 +256,18 @@
 			});
 			saveLastDeploySig(v.groupPubkey, signature);
 			lastDeploySig = signature;
-
-			await loadPool();
-
-			const after = poolState.status === "ready" ? poolState.view : null;
-			if (!after?.isDeployed) {
-				poolError =
-					"Transaction confirmed but pool is not marked deployed yet. Tap Verify status.";
-			} else if (after.poolAtaAmount > 1000) {
-				poolError =
-					"Deployed flag is on, but pool wallet still holds USDC. Tap Verify status.";
-			}
+			savePoolResult({
+				kind: "deploy",
+				groupPubkey: v.groupPubkey,
+				amountMinor,
+				tx: signature,
+			});
+			deployOpen = false;
+			await goto(
+				resolve("/groups/[pubkey]/pool/deploy-ok", {
+					pubkey: v.groupPubkey,
+				}),
+			);
 		} catch (e) {
 			poolError = mapProgramError(e).message;
 			throw e;
@@ -241,6 +280,9 @@
 		const ad = wallet.getActiveAdapter();
 		const v = poolState.status === "ready" ? poolState.view : null;
 		if (!ad || !v) return;
+
+		const amountMinor = v.totalValue;
+		const yieldMinor = Math.max(0, v.totalValue - v.totalPrincipal);
 		poolBusy = true;
 		poolError = null;
 		try {
@@ -249,7 +291,18 @@
 				creator: new PublicKey(v.creator),
 				groupName: v.groupName,
 			});
-			await loadPool();
+			savePoolResult({
+				kind: "recall",
+				groupPubkey: v.groupPubkey,
+				amountMinor,
+				yieldMinor,
+			});
+			recallOpen = false;
+			await goto(
+				resolve("/groups/[pubkey]/pool/recall-ok", {
+					pubkey: v.groupPubkey,
+				}),
+			);
 		} catch (e) {
 			poolError = mapProgramError(e).message;
 			throw e;
@@ -367,12 +420,14 @@
 					{detail.memberCount === 1 ? "member" : "friends"}
 				</p>
 			</div>
-			<IconButton
-				label="Group menu"
-				onclick={() => toastSoon("Group menu")}
-			>
-				<Ellipsis size={20} aria-hidden="true" />
-			</IconButton>
+			<div class="relative" bind:this={menuAnchor}>
+				<IconButton
+					label="Group menu"
+					onclick={() => (menuOpen = !menuOpen)}
+				>
+					<Ellipsis size={20} aria-hidden="true" />
+				</IconButton>
+			</div>
 		</header>
 
 		{#if LoadState.status === "meta-degraded"}
@@ -522,6 +577,19 @@
 			onclose={closeNudge}
 		/>
 	{/if}
+	<GroupMenu
+		open={menuOpen}
+		anchorEl={menuAnchor}
+		groupName={detail.name}
+		groupPubkey={detail.pubkey}
+		creator={detail.creator}
+		isCreator={detail.creator === wallet.address}
+		onclose={() => (menuOpen = false)}
+		onclosegroup={() => {
+			// Wire close_group instruction when ready
+			toastSoon("Close group");
+		}}
+	/>
 	{#if poolState.status === "ready"}
 		<DepositSheet
 			open={depositOpen}
@@ -560,9 +628,9 @@
 				poolError = null;
 			}}
 			onconfirm={() => onRecall()}
-			onuseyield={() => {
-				/* optional: switch PoolTab subTab or toast */
-			}}
+			/* onuseyield={() => {
+				
+			}} */
 		/>
 	{/if}
 {/if}
