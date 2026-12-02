@@ -14,8 +14,8 @@
   <tr>
     <td align="center" width="100%">
       <br>
-      <h2>👉 <a href="https://034a6c42.floatfinance.pages.dev/">TRY THE LIVE DEMO</a> 👈</h2>
-      <p><strong>https://034a6c42.floatfinance.pages.dev/</strong></p>
+      <h2>👉 <a href="https://68e32168.floatfinance.pages.dev">TRY THE LIVE DEMO</a> 👈</h2>
+      <p><strong>https://68e32168.floatfinance.pages.dev</strong></p>
       <br>
       <p>⚠️ <strong>The app is still under active development.</strong><br>
       Only the colored steps below are currently implemented.<br>
@@ -98,7 +98,7 @@ Progress is shown as cards. Color = live today. Grey = not yet implemented.
       </div>
     </td>
     <td align="center" width="16%">
-      <div style="border: 2px solid ✅; border-radius: 12px; padding: 12px; background: #f9fafb; color: #9ca3af;">
+      <div style="border: 2px solid #22c55e; border-radius: 12px; padding: 12px; background: #f9fafb; color: #9ca3af;">
         <strong>✅ Settle</strong><br>
         <small>On-chain USDC</small>
       </div>
@@ -121,14 +121,14 @@ Progress is shown as cards. Color = live today. Grey = not yet implemented.
       </div>
     </td>
     <td align="center" width="14%">
-      <div style="border: 2px solid #d1d5db; border-radius: 12px; padding: 12px; background: #f9fafb; color: #9ca3af;">
-        <strong>⬜ Deploy</strong><br>
+      <div style="border: 2px solid #22c55e; border-radius: 12px; padding: 12px; background: #f9fafb; color: #9ca3af;">
+        <strong>✅ Deploy</strong><br>
         <small>to Kamino</small>
       </div>
     </td>
     <td align="center" width="14%">
-      <div style="border: 2px solid #d1d5db; border-radius: 12px; padding: 12px; background: #f9fafb; color: #9ca3af;">
-        <strong>⬜ Recall / Harvest</strong><br>
+      <div style="border: 2px solid #22c55e; border-radius: 12px; padding: 12px; background: #f9fafb; color: #9ca3af;">
+        <strong>✅ Recall / Harvest</strong><br>
         <small>Bring funds back</small>
       </div>
     </td>
@@ -139,14 +139,14 @@ Progress is shown as cards. Color = live today. Grey = not yet implemented.
       </div>
     </td>
     <td align="center" width="14%">
-      <div style="border: 2px solid #d1d5db; border-radius: 12px; padding: 12px; background: #f9fafb; color: #9ca3af;">
-        <strong>⬜ Close + Withdraw</strong><br>
+      <div style="border: 2px solid #22c55e; border-radius: 12px; padding: 12px; background: #f9fafb; color: #9ca3af;">
+        <strong>✅ Close + Withdraw</strong><br>
         <small>Proportional</small>
       </div>
     </td>
     <td align="center" width="14%">
-      <div style="border: 2px solid #d1d5db; border-radius: 12px; padding: 12px; background: #f9fafb; color: #9ca3af;">
-        <strong>⬜ Profiles</strong><br>
+      <div style="border: 2px solid #22c55e; border-radius: 12px; padding: 12px; background: #f9fafb; color: #9ca3af;">
+        <strong>✅ Profiles</strong><br>
         <small>Name + avatar</small>
       </div>
     </td>
