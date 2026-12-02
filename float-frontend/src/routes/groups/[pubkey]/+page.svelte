@@ -30,6 +30,9 @@
 		type PoolLoadState,
 	} from "#lib/group-detail/pool.ts";
 	import PoolTab from "#lib/group-detail/PoolTab.svelte";
+	import DepositSheet from "#lib/group-detail/DepositSheet.svelte";
+	import DeploySheet from "#lib/group-detail/DeploySheet.svelte";
+	import RecallSheet from "#lib/group-detail/RecallSheet.svelte";
 	import {
 		enablePool,
 		depositToPool,
@@ -65,6 +68,11 @@
 	let poolState = $state<PoolLoadState>({ status: "loading" });
 	let poolBusy = $state(false);
 	let poolError = $state<string | null>(null);
+
+	let depositOpen = $state(false);
+	let deployOpen = $state(false);
+	let recallOpen = $state(false);
+	let walletUsdcMinor = $state<number | null>(null);
 
 	const detail = $derived(
 		LoadState.status === "ready" || LoadState.status === "meta-degraded"
@@ -123,6 +131,19 @@
 		}
 	});
 
+	function openDeposit() {
+		poolError = null;
+		depositOpen = true;
+	}
+	function openDeploy() {
+		poolError = null;
+		deployOpen = true;
+	}
+	function openRecall() {
+		poolError = null;
+		recallOpen = true;
+	}
+
 	async function onEnablePool() {
 		const ad = wallet.getActiveAdapter();
 		const v = poolState.status === "ready" ? poolState.view : null;
@@ -135,6 +156,7 @@
 			await reload(); // refresh group.poolEnabled on balances
 		} catch (e) {
 			poolError = mapProgramError(e).message;
+			throw e;
 		} finally {
 			poolBusy = false;
 		}
@@ -156,6 +178,7 @@
 			await loadPool();
 		} catch (e) {
 			poolError = mapProgramError(e).message;
+			throw e;
 		} finally {
 			poolBusy = false;
 		}
@@ -208,6 +231,7 @@
 			}
 		} catch (e) {
 			poolError = mapProgramError(e).message;
+			throw e;
 		} finally {
 			poolBusy = false;
 		}
@@ -228,6 +252,7 @@
 			await loadPool();
 		} catch (e) {
 			poolError = mapProgramError(e).message;
+			throw e;
 		} finally {
 			poolBusy = false;
 		}
@@ -289,7 +314,7 @@
 		if (!detail) return;
 		const q = new URLSearchParams({
 			creator: detail.creator,
-			name: detail.name
+			name: detail.name,
 		});
 		const url = `${window.location.origin}/groups/join?${q.toString()}`;
 		void navigator.clipboard?.writeText(url);
@@ -318,9 +343,9 @@
 			>
 				{#snippet actions()}
 					<Button onclick={() => void reload()}>Try again</Button>
-					<Button variant="secondary" onclick={back}
-						>Back to groups</Button
-					>
+					<Button variant="secondary" onclick={back}>
+						Back to groups
+					</Button>
 				{/snippet}
 			</StatusCard>
 		</div>
@@ -432,9 +457,9 @@
 						body={poolState.message}
 					>
 						{#snippet actions()}
-							<Button onclick={() => void loadPool()}
-								>Try again</Button
-							>
+							<Button onclick={() => void loadPool()}>
+								Try again
+							</Button>
 						{/snippet}
 					</StatusCard>
 				</div>
@@ -444,13 +469,15 @@
 					busy={poolBusy}
 					error={poolError}
 					lastDeploySignature={lastDeploySig}
-					depositors={poolState.status === 'ready' ? (poolState.view.depositors ?? []) : []}
+					depositors={poolState.status === "ready"
+						? (poolState.view.depositors ?? [])
+						: []}
 					creatorDisplayName={poolState.view.creator}
 					onenable={() => void onEnablePool()}
-					ondeposit={(n) => void onDeposit(n)}
+					ondeposit={() => openDeposit()}
+					ondeploy={openDeploy}
+					onrecall={openRecall}
 					onwithdraw={() => void onWithdraw()}
-					ondeploy={() => void onDeploy()}
-					onrecall={() => void onRecall()}
 					onharvest={() => void onHarvest()}
 					onverify={() => void loadPool()}
 				/>
@@ -464,9 +491,9 @@
 						body={historyState.message}
 					>
 						{#snippet actions()}
-							<Button onclick={() => void loadHistory()}
-								>Try again</Button
-							>
+							<Button onclick={() => void loadHistory()}>
+								Try again
+							</Button>
 						{/snippet}
 					</StatusCard>
 				</div>
@@ -493,6 +520,49 @@
 			peerName={nudgePeer.displayName}
 			amount={nudgePeer.netVsYou}
 			onclose={closeNudge}
+		/>
+	{/if}
+	{#if poolState.status === "ready"}
+		<DepositSheet
+			open={depositOpen}
+			view={poolState.view}
+			busy={poolBusy}
+			error={poolError}
+			{walletUsdcMinor}
+			onclose={() => {
+				depositOpen = false;
+				poolError = null;
+			}}
+			onconfirm={(n) => onDeposit(n)}
+		/>
+		<DeploySheet
+			open={deployOpen}
+			view={poolState.view}
+			busy={poolBusy}
+			error={poolError}
+			onclose={() => {
+				deployOpen = false;
+				poolError = null;
+			}}
+			onconfirm={() => onDeploy()}
+		/>
+		<RecallSheet
+			open={recallOpen}
+			view={poolState.view}
+			busy={poolBusy}
+			error={poolError}
+			yieldMinor={Math.max(
+				0,
+				poolState.view.totalValue - poolState.view.totalPrincipal,
+			)}
+			onclose={() => {
+				recallOpen = false;
+				poolError = null;
+			}}
+			onconfirm={() => onRecall()}
+			onuseyield={() => {
+				/* optional: switch PoolTab subTab or toast */
+			}}
 		/>
 	{/if}
 {/if}

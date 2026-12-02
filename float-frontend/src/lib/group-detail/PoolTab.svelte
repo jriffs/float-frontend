@@ -26,7 +26,8 @@
 		creatorDisplayName?: string;
 		onenable: () => void;
 		/** Reserved for deposit flow route — amount UI lives elsewhere */
-		ondeposit: (amountMajor: number) => void;
+		/** Opens deposit sheet — amount UI lives in DepositSheet */
+		ondeposit: () => void;
 		onwithdraw: () => void;
 		ondeploy?: () => void;
 		onrecall?: () => void;
@@ -103,7 +104,8 @@
 
 	const creatorLabel = $derived.by(() => {
 		// Prefer a display name if the parent passes one later.
-		const name = (view as PoolView & { creatorDisplayName?: string }).creatorDisplayName;
+		const name = (view as PoolView & { creatorDisplayName?: string })
+			.creatorDisplayName;
 		if (name && name.trim()) return name.trim();
 		const w = view.creator;
 		return w.length > 8 ? `${w.slice(0, 4)}…${w.slice(-4)}` : w;
@@ -139,8 +141,7 @@
 	}
 
 	function onDepositClick() {
-		// Deposit has its own screens — wire navigation later
-		ondeposit(0);
+		ondeposit();
 	}
 </script>
 

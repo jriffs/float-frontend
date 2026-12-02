@@ -198,7 +198,7 @@
 	</div>
 {:else if isEveryoneEven}
 	<div
-		class="relative flex flex-1 flex-col items-center justify-center px-8 text-center"
+		class="relative flex flex-1 flex-col items-center justify-center px-8 text-center" style="min-height: 300px;"
 	>
 		<!-- Confetti bits (bob) -->
 		<span
