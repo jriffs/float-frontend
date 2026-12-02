@@ -25,8 +25,6 @@ export type RecallResult = {
 	tx?: string;
 };
 
-export type PoolResult = DepositResult | DeployResult | RecallResult;
-
 export function savePoolResult(result: PoolResult) {
 	try {
 		sessionStorage.setItem(KEY, JSON.stringify(result));
@@ -50,3 +48,32 @@ export function takePoolResult<T extends PoolResult['kind']>(
 		return null;
 	}
 }
+
+// add to existing PoolResult union + types
+
+export type CloseResult = {
+	kind: 'close';
+	groupPubkey: string;
+	groupName: string;
+	poolTotal: number;
+	myShare: number;
+	depositorCount: number;
+	openBalanceCount: number;
+	tx?: string;
+};
+
+export type WithdrawResult = {
+	kind: 'withdraw';
+	groupPubkey: string;
+	receivedMinor: number;
+	yieldMinor: number;
+	poolRemaining: number;
+	tx?: string;
+};
+
+export type PoolResult =
+	| DepositResult
+	| DeployResult
+	| RecallResult
+	| CloseResult
+	| WithdrawResult;

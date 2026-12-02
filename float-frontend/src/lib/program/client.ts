@@ -521,6 +521,55 @@ export async function withdrawFromPool(params: WithdrawParams): Promise<{
 	}
 }
 
+export interface CloseGroupParams {
+	adapter: WalletAdapter;
+	groupName: string;
+	/** Defaults to on-chain `group.poolEnabled`. */
+	poolEnabled?: boolean;
+}
+
+/** Creator only. Fails on-chain if pool is still deployed to Kamino. */
+export async function closeGroup(params: CloseGroupParams): Promise<{
+	signature: TransactionSignature;
+}> {
+	const { adapter, groupName } = params;
+	const creator = adapter.publicKey!;
+	const group = groupPda(creator, groupName);
+	const g = await fetchGroup(group);
+	if (!g) throw mapProgramError(new Error('Group not found'), 'closeGroup');
+	if (!creator.equals(g.creator)) {
+		throw mapProgramError(new Error('Only the creator can close the group'), 'closeGroup');
+	}
+
+	const poolEnabled = params.poolEnabled ?? g.poolEnabled;
+	const prog = program(adapter);
+
+	try {
+		const accounts: Record<string, PublicKey | null> = {
+			creator,
+			group
+		};
+		if (poolEnabled) {
+			accounts.pool = poolPda(group);
+		} else {
+			// Optional IDL account — omit when pool was never enabled.
+			accounts.pool = null;
+		}
+
+		const ix = await prog.methods
+			.closeGroup(groupName)
+			.accounts(accounts as Parameters<
+				ReturnType<typeof prog.methods.closeGroup>['accounts']
+			>[0])
+			.instruction();
+
+		const sig = await send(adapter, new Transaction().add(ix), 'closeGroup');
+		return { signature: sig };
+	} catch (e) {
+		throw mapProgramError(e, 'closeGroup');
+	}
+}
+
 /* async function kaminoCtx(params: {
 	adapter: WalletAdapter;
 	creator: PublicKey;

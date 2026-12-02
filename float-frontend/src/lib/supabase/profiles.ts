@@ -91,6 +91,23 @@ export async function uploadAvatar(file: File): Promise<Profile> {
   return data as Profile;
 }
 
+export async function removeAvatar(): Promise<Profile> {
+  const wallet = await getSessionWallet();
+  const current = await getProfile(wallet);
+  if (!current) throw new Error('Create a profile first.');
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({ avatar_path: null })
+    .eq('wallet', wallet)
+    .select('*')
+    .single();
+  if (error) throw new Error(error.message);
+  if (current.avatar_path) {
+    await supabase.storage.from('avatars').remove([current.avatar_path]);
+  }
+  return data as Profile;
+}
+
 export function avatarUrl(profile: Pick<Profile, 'avatar_path'> | null | undefined): string | null {
   if (!profile?.avatar_path) return null;
   return supabase.storage.from('avatars').getPublicUrl(profile.avatar_path).data.publicUrl;

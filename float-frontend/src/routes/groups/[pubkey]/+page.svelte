@@ -33,11 +33,14 @@
 	import DepositSheet from "#lib/group-detail/DepositSheet.svelte";
 	import DeploySheet from "#lib/group-detail/DeploySheet.svelte";
 	import RecallSheet from "#lib/group-detail/RecallSheet.svelte";
+	import CloseSheet from "#lib/group-detail/CloseSheet.svelte";
+	import WithdrawSheet from "#lib/group-detail/WithdrawSheet.svelte";
 	import GroupMenu from "#lib/group-detail/GroupMenu.svelte";
 	import {
 		enablePool,
 		depositToPool,
 		withdrawFromPool,
+		closeGroup,
 	} from "#lib/program/client.ts";
 	import { mapProgramError } from "#lib/program/errors.ts";
 	import { PublicKey } from "@solana/web3.js";
@@ -53,6 +56,7 @@
 		explorerTx,
 	} from "#lib/group-detail/pool-proof.ts";
 	import { savePoolResult } from "#lib/group-detail/pool-result.ts";
+	import { formatUsdc } from "#lib/groups/format.ts";
 
 	const wallet = getWalletContext();
 	const pubkey = $derived(page.params.pubkey ?? "");
@@ -79,6 +83,9 @@
 	let menuOpen = $state(false);
 	let menuAnchor = $state<HTMLElement | null>(null);
 
+	let closeOpen = $state(false);
+	let withdrawOpen = $state(false);
+
 	const detail = $derived(
 		LoadState.status === "ready" || LoadState.status === "meta-degraded"
 			? LoadState.detail
@@ -86,13 +93,15 @@
 	);
 
 	onMount(() => {
-		if (!wallet.address) {
-			void goto(resolve("/"), { replaceState: true });
-			return;
-		}
+		// existing wallet + tab query…
 		const q = page.url.searchParams.get("tab");
-		if (q === "pool" || q === "history" || q === "balances") {
-			tab = q;
+		if (q === "pool" || q === "history" || q === "balances") tab = q;
+		if (page.url.searchParams.get("withdraw") === "1") {
+			tab = "pool";
+			// after pool loads:
+			void loadPool().then(() => {
+				withdrawOpen = true;
+			});
 		}
 		void reload();
 	});
@@ -151,6 +160,18 @@
 	function openRecall() {
 		poolError = null;
 		recallOpen = true;
+	}
+
+	function openCloseGroup() {
+		poolError = null;
+		closeOpen = true;
+		// Prefer pool tab data; if not loaded yet, load then open
+		if (poolState.status !== "ready") {
+			tab = "pool";
+			void loadPool().then(() => {
+				closeOpen = true;
+			});
+		}
 	}
 
 	async function onEnablePool() {
@@ -343,6 +364,95 @@
 		}
 	}
 
+	async function onCloseGroup() {
+		const ad = wallet.getActiveAdapter();
+		const v = poolState.status === "ready" ? poolState.view : null;
+		if (!ad || !v) return;
+		if (!v.isCreator) {
+			poolError = "Only the creator can close the group.";
+			throw new Error(poolError);
+		}
+		if (v.phase === "deployed") {
+			// Should be blocked UI, not this path
+			poolError = "Recall funds from Kamino before closing.";
+			throw new Error(poolError);
+		}
+		if (unsettledLines.length > 0) {
+			poolError = "Settle all balances before closing the group.";
+			throw new Error(poolError);
+		}
+
+		poolBusy = true;
+		poolError = null;
+		try {
+			const { signature } = await closeGroup({
+				adapter: ad,
+				groupName: v.groupName,
+				poolEnabled: v.poolEnabled,
+			});
+			savePoolResult({
+				kind: "close",
+				groupPubkey: v.groupPubkey,
+				groupName: v.groupName,
+				poolTotal: v.totalValue,
+				myShare: v.myValue,
+				depositorCount: v.depositors?.length ?? 0,
+				openBalanceCount: unsettledLines.length,
+				tx: signature,
+			});
+			closeOpen = false;
+			await goto(
+				resolve("/groups/[pubkey]/pool/close-ok", {
+					pubkey: v.groupPubkey,
+				}),
+			);
+		} catch (e) {
+			poolError = mapProgramError(e).message;
+			throw e;
+		} finally {
+			poolBusy = false;
+		}
+	}
+
+	async function onWithdrawShare() {
+		const ad = wallet.getActiveAdapter();
+		const v = poolState.status === "ready" ? poolState.view : null;
+		if (!ad || !v) return;
+
+		const received = v.myValue;
+		const y = Math.max(0, v.myValue - v.myPrincipal);
+		const remaining = Math.max(0, v.totalValue - v.myValue);
+
+		poolBusy = true;
+		poolError = null;
+		try {
+			const { signature } = await withdrawFromPool({
+				adapter: ad,
+				creator: new PublicKey(v.creator),
+				groupName: v.groupName,
+			});
+			savePoolResult({
+				kind: "withdraw",
+				groupPubkey: v.groupPubkey,
+				receivedMinor: received,
+				yieldMinor: y,
+				poolRemaining: remaining,
+				tx: signature,
+			});
+			withdrawOpen = false;
+			await goto(
+				resolve("/groups/[pubkey]/pool/withdraw-ok", {
+					pubkey: v.groupPubkey,
+				}),
+			);
+		} catch (e) {
+			poolError = mapProgramError(e).message;
+			throw e;
+		} finally {
+			poolBusy = false;
+		}
+	}
+
 	function back() {
 		void goto(resolve("/groups"));
 	}
@@ -373,6 +483,35 @@
 		void navigator.clipboard?.writeText(url);
 		toastSoon("Invite link copied");
 	}
+
+	const unsettledLines = $derived.by(() => {
+		if (!detail) return [];
+		return detail.members
+			.filter((m) => m.netVsYou !== 0)
+			.map((m) => {
+				if (m.netVsYou > 0) {
+					return {
+						label: `${m.displayName} owes`,
+						amountMinor: m.netVsYou,
+					};
+				}
+				return {
+					label: `you owe ${m.displayName}`,
+					amountMinor: Math.abs(m.netVsYou),
+				};
+			});
+	});
+
+	const withdrawDebtNote = $derived.by(() => {
+		if (!detail) return null;
+		const debts = detail.members.filter((m) => m.netVsYou < 0);
+		if (debts.length === 0) return null;
+		const parts = debts.map(
+			(m) =>
+				`${m.displayName} ${formatUsdc(Math.abs(m.netVsYou), { signed: false })}`,
+		);
+		return `You still owe ${parts.join(" · ")}. Withdrawing does not settle it, so settle it separately.`;
+	});
 </script>
 
 {#if LoadState.status === "loading"}
@@ -532,7 +671,10 @@
 					ondeposit={() => openDeposit()}
 					ondeploy={openDeploy}
 					onrecall={openRecall}
-					onwithdraw={() => void onWithdraw()}
+					onwithdraw={() => {
+						poolError = null;
+						withdrawOpen = true;
+					}}
 					onharvest={() => void onHarvest()}
 					onverify={() => void loadPool()}
 				/>
@@ -585,10 +727,7 @@
 		creator={detail.creator}
 		isCreator={detail.creator === wallet.address}
 		onclose={() => (menuOpen = false)}
-		onclosegroup={() => {
-			// Wire close_group instruction when ready
-			toastSoon("Close group");
-		}}
+		onclosegroup={openCloseGroup}
 	/>
 	{#if poolState.status === "ready"}
 		<DepositSheet
@@ -631,6 +770,38 @@
 			/* onuseyield={() => {
 				
 			}} */
+		/>
+		<CloseSheet
+			open={closeOpen}
+			view={poolState.view}
+			blocked={poolState.view.phase === "deployed"}
+			busy={poolBusy}
+			error={poolError}
+			depositorCount={poolState.view.depositors?.length ?? 0}
+			unsettled={unsettledLines}
+			onclose={() => {
+				closeOpen = false;
+				poolError = null;
+			}}
+			onconfirm={() => onCloseGroup()}
+			onrecall={() => {
+				closeOpen = false;
+				openRecall(); // your existing recall opener
+			}}
+		/>
+
+		<WithdrawSheet
+			open={withdrawOpen}
+			view={poolState.view}
+			busy={poolBusy}
+			error={poolError}
+			walletAddress={wallet.address}
+			debtNote={withdrawDebtNote}
+			onclose={() => {
+				withdrawOpen = false;
+				poolError = null;
+			}}
+			onconfirm={() => onWithdrawShare()}
 		/>
 	{/if}
 {/if}
